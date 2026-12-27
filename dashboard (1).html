@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Uptime Monitor Dashboard</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#f9f9f8;--surface:#fff;--surface2:#f3f2ef;
+    --border:#e0ddd6;--border2:#ccc9c0;
+    --text:#1a1a18;--text2:#6b6a65;--text3:#999891;
+    --green:#1D9E75;--green-bg:#E1F5EE;--green-text:#0F6E56;
+    --red:#E24B4A;--red-bg:#FCEBEB;--red-text:#A32D2D;
+    --amber:#EF9F27;--amber-bg:#FAEEDA;--amber-text:#854F0B;
+    --radius:8px;--radius-lg:12px;
+  }
+  @media(prefers-color-scheme:dark){
+    :root{
+      --bg:#1a1a18;--surface:#242422;--surface2:#2e2e2b;
+      --border:#3a3a36;--border2:#4a4a45;
+      --text:#f0ede6;--text2:#999891;--text3:#666660;
+      --green-bg:#085041;--green-text:#9FE1CB;
+      --red-bg:#501313;--red-text:#F7C1C1;
+      --amber-bg:#412402;--amber-text:#FAC775;
+    }
+  }
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);padding:1.5rem;min-height:100vh}
+  h1{font-size:1.2rem;font-weight:500}
+  .top-bar{display:flex;align-items:center;justify-content:space-between;margin-bottom:1.5rem}
+  .pulse{width:9px;height:9px;border-radius:50%;background:var(--green);display:inline-block;margin-right:6px;animation:pulse 2s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+  .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:1.25rem}
+  @media(max-width:600px){.grid4{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr!important}}
+  .metric{background:var(--surface2);border-radius:var(--radius);padding:14px 16px}
+  .metric-label{font-size:12px;color:var(--text2);margin-bottom:5px}
+  .metric-value{font-size:22px;font-weight:500}
+  .card{background:var(--surface);border:0.5px solid var(--border);border-radius:var(--radius-lg);padding:1rem 1.25rem;margin-bottom:1rem}
+  .card-title{font-size:11px;font-weight:500;color:var(--text3);letter-spacing:.07em;margin-bottom:12px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .site-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:0.5px solid var(--border)}
+  .site-row:last-child{border-bottom:none}
+  .dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+  .dot-up{background:var(--green)}.dot-down{background:var(--red)}.dot-warn{background:var(--amber)}
+  .site-name{font-size:14px;font-weight:500}
+  .site-url{font-size:11px;color:var(--text2)}
+  .badge{font-size:11px;padding:3px 9px;border-radius:20px;font-weight:500}
+  .badge-up{background:var(--green-bg);color:var(--green-text)}
+  .badge-down{background:var(--red-bg);color:var(--red-text)}
+  .badge-warn{background:var(--amber-bg);color:var(--amber-text)}
+  .code{font-size:12px;font-family:'Menlo','Consolas',monospace;color:var(--text2);min-width:36px;text-align:center}
+  .resp{font-size:12px;color:var(--text2);min-width:56px;text-align:right}
+  .url-input{flex:1;font-size:13px;padding:7px 10px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--surface);color:var(--text);outline:none}
+  .url-input:focus{border-color:var(--green)}
+  .btn{font-size:13px;padding:6px 14px;border:0.5px solid var(--border2);border-radius:var(--radius);background:transparent;color:var(--text);cursor:pointer;transition:background .15s}
+  .btn:hover{background:var(--surface2)}
+  .btn-danger{border-color:#F09595;color:var(--red-text)}
+  .btn-danger:hover{background:var(--red-bg)}
+  .log-area{background:var(--surface2);border-radius:var(--radius);padding:12px;font-family:'Menlo','Consolas',monospace;font-size:11.5px;line-height:1.75;color:var(--text2);max-height:170px;overflow-y:auto}
+  .log-ok{color:var(--green)}.log-err{color:var(--red)}.log-info{color:var(--text3)}
+  .progress-bar{height:4px;border-radius:2px;background:var(--surface2);overflow:hidden;margin-top:12px}
+  .progress-fill{height:100%;border-radius:2px;background:var(--green);transition:width 1s linear}
+  .chart-row{display:flex;gap:3px;align-items:flex-end;height:56px;margin-top:4px}
+  .c-bar{flex:1;border-radius:3px 3px 0 0;min-height:4px}
+  input[type=range]{width:100%;accent-color:var(--green)}
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <div style="display:flex;align-items:center;gap:8px">
+    <span class="pulse"></span>
+    <h1>Uptime monitor</h1>
+    <span style="font-size:12px;color:var(--text3);margin-left:4px" id="last-check">Starting…</span>
+  </div>
+  <div style="display:flex;gap:8px">
+    <button class="btn" onclick="runChecks()">Check now</button>
+    <button class="btn" id="toggle-btn" onclick="toggleMonitor()">Pause</button>
+  </div>
+</div>
+
+<div class="grid4">
+  <div class="metric"><div class="metric-label">Sites monitored</div><div class="metric-value" id="m-total">3</div></div>
+  <div class="metric"><div class="metric-label">Online</div><div class="metric-value" style="color:var(--green)" id="m-up">—</div></div>
+  <div class="metric"><div class="metric-label">Down</div><div class="metric-value" style="color:var(--red)" id="m-down">—</div></div>
+  <div class="metric"><div class="metric-label">Avg response</div><div class="metric-value" id="m-avg">— ms</div></div>
+</div>
+
+<div class="card">
+  <div class="card-title">MONITORED SITES</div>
+  <div id="sites-list"></div>
+  <div style="display:flex;gap:8px;margin-top:12px">
+    <input class="url-input" id="new-url" placeholder="https://your-site.com" onkeydown="if(event.key==='Enter')addSite()"/>
+    <button class="btn" onclick="addSite()">Add site</button>
+  </div>
+</div>
+
+<div class="grid2">
+  <div class="card">
+    <div class="card-title">RESPONSE TIMES (ms)</div>
+    <div class="chart-row" id="resp-chart"><span style="font-size:12px;color:var(--text3)">No data yet</span></div>
+    <div style="display:flex;justify-content:space-between;margin-top:4px">
+      <span style="font-size:10px;color:var(--text3)">oldest</span>
+      <span style="font-size:10px;color:var(--text3)">latest</span>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title">CHECK INTERVAL</div>
+    <div style="font-size:28px;font-weight:500" id="interval-display">5 min</div>
+    <div style="display:flex;align-items:center;gap:10px;margin-top:10px">
+      <input type="range" min="1" max="30" value="5" id="interval-slider" oninput="updateInterval(this.value)" style="flex:1"/>
+      <span style="font-size:13px;color:var(--text2)" id="interval-label">5 min</span>
+    </div>
+    <div class="progress-bar">
+      <div class="progress-fill" id="progress" style="width:0%"></div>
+    </div>
+    <div style="font-size:11px;color:var(--text3);margin-top:5px" id="next-check">Next check in 5:00</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">ACTIVITY LOG</div>
+  <div class="log-area" id="log-area"></div>
+</div>
+
+<script>
+const DEFAULT_SITES=[
+  {url:"https://www.google.com",name:"Google"},
+  {url:"https://www.github.com",name:"GitHub"},
+  {url:"https://www.example.com",name:"Example"}
+];
+
+/* ── State ── */
+let sites=DEFAULT_SITES.map(s=>({...s,status:"unknown",code:null,ms:null}));
+let intervalMin=5,running=true,countdown=300,totalElapsed=0;
+let respHistory=[];
+
+/* ── Helpers ── */
+function fmt(url){try{return new URL(url).hostname}catch{return url}}
+function statusDot(s){return s==="up"?"dot-up":s==="down"?"dot-down":"dot-warn"}
+function statusBadge(s){return s==="up"?"badge-up":s==="down"?"badge-down":"badge-warn"}
+function badgeText(s,code){if(s==="up")return"UP "+(code||"");if(s==="down")return"DOWN";return"UNKNOWN"}
+function ts(){return new Date().toLocaleTimeString()}
+
+/* ── Simulate fetch (replace with real fetch in a local environment) ── */
+function simulateCheck(site){
+  return new Promise(res=>{
+    setTimeout(()=>{
+      const ms=Math.round(80+Math.random()*420);
+      const fail=Math.random()<0.08;
+      res(fail?{ok:false,code:503,ms:null}:{ok:true,code:200,ms});
+    },300+Math.random()*600);
+  });
+}
+
+/* ── Real fetch version (uncomment to use with a local proxy or CORS-enabled server) ──
+async function realCheck(site){
+  const start=performance.now();
+  try{
+    const r=await fetch(site.url,{mode:"no-cors",cache:"no-store"});
+    const ms=Math.round(performance.now()-start);
+    return {ok:true,code:r.status||0,ms};
+  }catch{
+    return {ok:false,code:null,ms:null};
+  }
+}
+*/
+
+/* ── Render ── */
+function renderSites(){
+  document.getElementById("sites-list").innerHTML=sites.map((s,i)=>`
+    <div class="site-row">
+      <span class="dot ${statusDot(s.status)}"></span>
+      <div style="flex:1;min-width:0">
+        <div class="site-name">${s.name}</div>
+        <div class="site-url">${s.url}</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+        <span class="code">${s.code||"—"}</span>
+        <span class="resp">${s.ms!=null?s.ms+" ms":"—"}</span>
+        <span class="badge ${statusBadge(s.status)}">${badgeText(s.status,s.code)}</span>
+        <button class="btn btn-danger" style="padding:3px 8px;font-size:11px" onclick="removeSite(${i})">×</button>
+      </div>
+    </div>`).join("");
+}
+
+function renderMetrics(){
+  const up=sites.filter(s=>s.status==="up").length;
+  const down=sites.filter(s=>s.status==="down").length;
+  const msArr=sites.filter(s=>s.ms!=null).map(s=>s.ms);
+  document.getElementById("m-total").textContent=sites.length;
+  document.getElementById("m-up").textContent=up;
+  document.getElementById("m-down").textContent=down;
+  document.getElementById("m-avg").textContent=msArr.length?Math.round(msArr.reduce((a,b)=>a+b,0)/msArr.length)+" ms":"— ms";
+}
+
+function renderChart(){
+  const el=document.getElementById("resp-chart");
+  const data=respHistory.slice(-16);
+  if(!data.length){el.innerHTML='<span style="font-size:12px;color:var(--text3)">No data yet</span>';return;}
+  const max=Math.max(...data.map(d=>d.ms),1);
+  el.innerHTML=data.map(d=>{
+    const h=Math.max(4,Math.round((d.ms/max)*52));
+    const col=d.ok?"var(--green)":"var(--red)";
+    return `<div class="c-bar" style="height:${h}px;background:${col}" title="${d.ms} ms — ${d.url}"></div>`;
+  }).join("");
+}
+
+function log(msg,type="info"){
+  const el=document.getElementById("log-area");
+  const cls=type==="ok"?"log-ok":type==="err"?"log-err":"log-info";
+  el.innerHTML=`<div class="${cls}">[${ts()}] ${msg}</div>`+el.innerHTML;
+}
+
+/* ── Actions ── */
+async function runChecks(){
+  log(`Running checks on ${sites.length} site(s)…`);
+  document.getElementById("last-check").textContent="Checking…";
+  const results=await Promise.all(sites.map(s=>simulateCheck(s)));
+  results.forEach((r,i)=>{
+    sites[i].status=r.ok?"up":"down";
+    sites[i].code=r.code;
+    sites[i].ms=r.ms;
+    respHistory.push({url:fmt(sites[i].url),ms:r.ms||0,ok:r.ok});
+    if(r.ok)log(`UP  ${sites[i].url}  [${r.code}]  ${r.ms} ms`,"ok");
+    else log(`DOWN  ${sites[i].url}  [${r.code||"ERR"}]`,"err");
+  });
+  document.getElementById("last-check").textContent="Last check: "+ts();
+  renderSites();renderMetrics();renderChart();
+}
+
+function addSite(){
+  let url=document.getElementById("new-url").value.trim();
+  if(!url)return;
+  if(!url.startsWith("http"))url="https://"+url;
+  sites.push({url,name:fmt(url),status:"unknown",code:null,ms:null});
+  document.getElementById("new-url").value="";
+  log("Added "+url);
+  renderSites();renderMetrics();
+}
+
+function removeSite(i){
+  const s=sites.splice(i,1)[0];
+  log("Removed "+s.url);
+  renderSites();renderMetrics();
+}
+
+function updateInterval(v){
+  intervalMin=parseInt(v);
+  document.getElementById("interval-display").textContent=v+" min";
+  document.getElementById("interval-label").textContent=v+" min";
+  countdown=intervalMin*60;totalElapsed=0;
+}
+
+function toggleMonitor(){
+  running=!running;
+  document.getElementById("toggle-btn").textContent=running?"Pause":"Resume";
+  log(running?"Monitor resumed":"Monitor paused");
+}
+
+/* ── Countdown timer ── */
+setInterval(()=>{
+  if(!running)return;
+  countdown--;totalElapsed++;
+  const total=intervalMin*60;
+  document.getElementById("progress").style.width=Math.min(Math.round(totalElapsed/total*100),100)+"%";
+  const m=Math.floor(countdown/60),s=countdown%60;
+  document.getElementById("next-check").textContent=`Next check in ${m}:${String(s).padStart(2,"0")}`;
+  if(countdown<=0){runChecks();countdown=intervalMin*60;totalElapsed=0;}
+},1000);
+
+/* ── Init ── */
+renderSites();renderMetrics();
+log(`Monitor started — watching ${sites.length} sites`);
+runChecks();
+</script>
+</body>
+</html>
